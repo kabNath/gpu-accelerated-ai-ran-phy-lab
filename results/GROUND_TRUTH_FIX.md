@@ -72,20 +72,102 @@ Re-running with a correct ground truth, 200 realisations per point:
 | 30 | 2.40e-02 | 1.38e-02 | 5.23e-04 | 5.21e-04 |
 | 40 | 2.49e-02 | 1.41e-02 | 4.93e-05 | 4.94e-05 |
 
-Gain over the pipeline the repo actually ran (LS + linear):
+### How to read these gains — and how not to
 
-| estimator | range | mean |
+| estimator | gain over LS + linear | at which SNR |
 |---|---|---|
-| MMSE on linear | +2.39 to +3.91 dB | +2.77 dB |
-| DFT interpolation | +1.62 to **+27.03 dB** | +9.37 dB |
-| MMSE interpolation | +3.36 to **+27.03 dB** | **+10.01 dB** |
+| MMSE on linear | +2.4 to +3.9 dB | roughly flat across 0–40 dB |
+| DFT interpolation | +1.6 dB at 0 dB, +8.1 at 20, **+27.0 at 40** | grows with SNR |
+| MMSE interpolation | +4.4 dB at 0 dB, +8.2 at 20, **+27.0 at 40** | grows with SNR |
 
-Now the physics is visible. LS + linear floors at 2.4e-02 regardless of SNR —
-*that* is the real interpolation bias, and MMSE filtering cannot remove it
-(it buys a flat ~2.5 dB). Band-limiting to the channel's L taps removes it
-entirely, so DFT and MMSE interpolation keep improving with SNR. MMSE
-interpolation is the better of the two where noise dominates (+4.36 vs +1.62 dB
-at 0 dB SNR) and identical once bias dominates.
+**+27.0 dB is not a general improvement.** It is the value at 40 dB SNR in this
+one configuration, and it grows with SNR only because the baseline it is
+measured against has an error floor that does not. Quoted alone it is
+misleading. The absolute numbers are the honest form:
 
-**Recommended estimator: `mmse_interpolate_channel`.** Reproduce with
-`python benchmarks/mse_vs_snr.py --json results/mse_vs_snr.json`.
+| SNR (dB) | LS + linear | MMSE interp | note |
+|---:|---:|---:|---|
+| 0 | 6.87e-01 | 2.52e-01 | both noise-dominated |
+| 10 | 9.17e-02 | 4.20e-02 | crossover region |
+| 20 | 3.18e-02 | 4.82e-03 | the baseline is flooring |
+| 40 | 2.49e-02 | 4.93e-05 | the baseline has stopped improving entirely |
+
+Conditions under which the figure holds: N = 64 subcarriers, L = 8 taps,
+16 uniformly spaced pilots, cyclic prefix 16 ≥ L, perfect synchronisation,
+unit-power pilots and data, exponential PDP. Violate any of them and the gain
+shrinks or vanishes — `benchmarks/verify_chain.py` section F violates each in
+turn and measures the damage.
+
+### Independent analytic references
+
+The measured values are checked against closed forms, not only against each
+other (`verify_chain.py` section E). With \|X\| = 1 the LS estimate at a
+pilot carries the full per-subcarrier noise variance, and band-limiting to L of
+P delay taps divides it by P/L:
+
+| SNR (dB) | LS at pilot, measured | analytic σ² | DFT, measured | analytic (L/P)σ² |
+|---:|---:|---:|---:|---:|
+| 20 | 9.334e-03 | 9.485e-03 | 4.733e-03 | 4.743e-03 |
+| 30 | 9.334e-04 | 9.485e-04 | 4.733e-04 | 4.743e-04 |
+| 40 | 9.334e-05 | 9.485e-05 | 4.733e-05 | 4.743e-05 |
+
+The DFT gain over *pilot-domain LS* is exactly 10·log₁₀(P/L) = **3.0 dB**. The
+much larger gains in the first table are against *linearly interpolated* LS,
+whose bias the band-limited estimator also removes. Both numbers are true; they
+answer different questions, and only the first table's baseline is what the
+repo actually ran.
+
+### Effect on BER and block error
+
+The metric that matters end to end. Uncoded QPSK, 200 realisations per point:
+
+| SNR (dB) | LS + linear | MMSE on linear | DFT | MMSE interp | perfect CSI |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 2.81e-01 | 2.50e-01 | 2.61e-01 | 2.47e-01 | 2.00e-01 |
+| 10 | 6.41e-02 | 5.04e-02 | 5.02e-02 | 4.83e-02 | 3.45e-02 |
+| 15 | 2.77e-02 | 1.98e-02 | 1.51e-02 | 1.56e-02 | 1.03e-02 |
+| 20 | 1.66e-02 | 8.44e-03 | 4.22e-03 | 4.38e-03 | 2.50e-03 |
+
+Uncoded block error (a block is one OFDM symbol's data bits — **not** a 5G
+coded BLER, which would need the LDPC chain):
+
+| SNR (dB) | LS + linear | MMSE interp | perfect CSI |
+|---:|---:|---:|---:|
+| 10 | 0.985 | 0.960 | 0.915 |
+| 15 | 0.810 | 0.685 | 0.575 |
+| 20 | 0.650 | 0.300 | 0.190 |
+
+At 20 dB the band-limited estimators cut BER by about 4× against the pipeline
+the repo ran, and land within a factor of 1.8 of perfect CSI. That is the claim
+worth making — not the 27 dB.
+
+### Definition of the two diagnostic figures
+
+Both are `mean_k |ĥ[k] − h_true[k]|²` over the **pilot subcarriers only**,
+before any interpolation, divided by `mean_k |h_true[k]|²` over all
+subcarriers, averaged over realisations.
+
+| condition | value |
+|---|---|
+| 40 dB SNR, broken ground truth | 49.0, i.e. **4901 %** |
+| 40 dB SNR, corrected | 9.667e-05 |
+| 60 dB SNR, corrected | 9.667e-07 |
+
+The "7.6e-07" quoted on 2026-12-15 came from a smaller sample inside the test
+suite; the reproducible value from `verify_chain.py` at 200 realisations is
+**9.667e-07**, and that is the figure to cite.
+
+### Other consumers of the old ground truth
+
+| file | status |
+|---|---|
+| `benchmarks/mse_vs_snr.py` | rewritten |
+| `benchmarks/run_end_to_end.py` | unchanged code, output regenerated |
+| `results/windows_cpu_run.md` | **marked invalid**, superseded by `end_to_end_run.md` |
+| `docs/NVIDIA_REVIEW.md` | claim table corrected |
+| notebooks | none consumed it directly |
+
+Nothing else in the repository calls `channel_frequency_response`.
+
+**Recommended estimator: `mmse_interpolate_channel`.** Reproduce the whole
+audit with `python benchmarks/verify_chain.py --json results/chain_audit.json`.
