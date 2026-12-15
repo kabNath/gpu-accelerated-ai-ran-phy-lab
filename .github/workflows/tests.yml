@@ -1,13 +1,33 @@
 name: tests
-on: [push, pull_request]
+
+# `on: [push, pull_request]` ran every job twice for any branch with an open
+# pull request: once for the push, once for the PR, on the identical commit.
+# For the CUDA job that meant installing a multi-gigabyte toolkit twice in
+# parallel, and on 2026-12-15 one of the two duplicates hung in apt for over
+# 25 minutes while its twin passed on the same SHA. Pushes are now watched only
+# on main, so a PR branch runs each job once.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer commit on the same ref makes the older run irrelevant; cancel it
+# rather than paying for a toolkit download whose result nobody will read.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   cpu-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: {python-version: "3.11"}
+        with:
+          python-version: "3.11"
+          cache: pip
       - name: Install
         run: |
           python -m pip install --upgrade pip
@@ -20,21 +40,38 @@ jobs:
 
   cuda-compile-check:
     runs-on: ubuntu-latest
+    # Without a cap this job inherits the 6-hour default, so a stalled apt
+    # download blocks the pull request for hours instead of failing.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Install nvcc + CUDA dev headers
+        # nvidia-cuda-toolkit is large and apt occasionally stalls fetching it.
+        # Bounded, and retried once rather than hanging: the compile-check is
+        # the only thing in CI that can catch a CUDA syntax error, since no
+        # runner has a GPU, so it must not be quietly skipped.
+        timeout-minutes: 15
         run: |
-          sudo apt-get update
-          sudo apt-get install -y nvidia-cuda-toolkit
+          set -euo pipefail
+          install_toolkit() {
+            sudo apt-get update -qq
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+              nvidia-cuda-toolkit
+          }
+          install_toolkit || { echo "first attempt failed; retrying once"; sleep 15; install_toolkit; }
+          nvcc --version
       - name: Compile-check CUDA (no GPU needed)
         run: make -C csrc compile-check ARCH=sm_75
 
   notebook-gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: {python-version: "3.11"}
+        with:
+          python-version: "3.11"
+          cache: pip
       - name: Install
         run: |
           python -m pip install --upgrade pip
@@ -48,9 +85,11 @@ jobs:
 
   language-gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: {python-version: "3.11"}
+        with:
+          python-version: "3.11"
       - name: Enforce English in public-facing artifacts
         run: python scripts/check_english.py
