@@ -8,8 +8,11 @@ by an avoidable CPU inefficiency rather than by GPU throughput:
   cpu_naive    : the literal transcription of the equation (O(n^2 * n_taps))
   cpu_toeplitz : the same R exploiting Hermitian-Toeplitz structure (O(n * n_taps))
   gpu          : custom build_corr kernel + cuSolver solve + cuBLAS matmul
+  gpu_toeplitz : the two-stage GPU build (n distinct values, then a scatter)
 
-Quote the speedup against `cpu_toeplitz`. The `cpu_naive` column is kept so the
+Quote `speedup_like_for_like`: cpu_toeplitz against gpu_toeplitz. Comparing an
+optimised CUDA kernel against a naive CPU implementation is not a measurement of
+what a GPU buys, and neither is the reverse. The naive columns are kept so the
 repo's historical figures remain reproducible and the gap stays visible.
 
     python benchmarks/benchmark_cpu_gpu.py
@@ -94,7 +97,11 @@ def main():
     if have_gpu:
         rec["gpu_environment"] = gpu_environment()
 
-    hdr = f"{'N':>6} | {'CPU naive':>10} | {'CPU toepl':>10} | {'GPU':>8} | {'x naive':>8} | {'x toepl':>8} | {'rel.err':>9}"
+    rec["gpu_toeplitz_ms"] = []
+    rec["speedup_like_for_like"] = []
+
+    hdr = (f"{'N':>6} | {'CPUnaive':>9} | {'CPUtoepl':>9} | {'GPUnaive':>9} | "
+           f"{'GPUtoepl':>9} | {'naive/naive':>11} | {'toepl/toepl':>11} | {'rel.err':>9}")
     print(hdr)
     print("-" * len(hdr))
 
@@ -109,29 +116,44 @@ def main():
 
         if have_gpu:
             import cupy as cp
-            mmse_channel_estimate_gpu(h_ls, NV)                 # warm up JIT + cuSolver workspace
+            for fast in (False, True):                          # warm up both paths
+                mmse_channel_estimate_gpu(h_ls, NV, fast_corr=fast)
             cp.cuda.Stream.null.synchronize()
-            gpu = time_call(lambda: (mmse_channel_estimate_gpu(h_ls, NV),
+
+            gpu = time_call(lambda: (mmse_channel_estimate_gpu(h_ls, NV, fast_corr=False),
                                      cp.cuda.Stream.null.synchronize()), args.reps)
+            gpu_toep = time_call(lambda: (mmse_channel_estimate_gpu(h_ls, NV, fast_corr=True),
+                                          cp.cuda.Stream.null.synchronize()), args.reps)
+
             ref = mmse_channel_estimate(h_ls, NV, fast_corr=True)
-            got = mmse_channel_estimate_gpu(h_ls, NV)
+            got = mmse_channel_estimate_gpu(h_ls, NV, fast_corr=True)
             rel = float(np.linalg.norm(got - ref) / np.linalg.norm(ref))
+
             rec["gpu_ms"].append(round(gpu, 4))
+            rec["gpu_toeplitz_ms"].append(round(gpu_toep, 4))
             rec["speedup_vs_naive"].append(round(cpu_naive / gpu, 2))
             rec["speedup_vs_toeplitz"].append(round(cpu_toep / gpu, 2))
+            # The only comparison that answers "what does the GPU buy": each
+            # device running the algorithm it should be running.
+            rec["speedup_like_for_like"].append(round(cpu_toep / gpu_toep, 2))
             rec["rel_err"].append(rel)
-            print(f"{n:>6} | {cpu_naive:>10.3f} | {cpu_toep:>10.3f} | {gpu:>8.3f} | "
-                  f"{cpu_naive/gpu:>7.1f}x | {cpu_toep/gpu:>7.1f}x | {rel:>9.2e}")
+            print(f"{n:>6} | {cpu_naive:>9.3f} | {cpu_toep:>9.3f} | {gpu:>9.3f} | "
+                  f"{gpu_toep:>9.3f} | {cpu_naive/gpu:>10.1f}x | "
+                  f"{cpu_toep/gpu_toep:>10.1f}x | {rel:>9.2e}")
         else:
-            print(f"{n:>6} | {cpu_naive:>10.3f} | {cpu_toep:>10.3f} | {'-':>8} | {'-':>8} | {'-':>8} | {'-':>9}")
+            print(f"{n:>6} | {cpu_naive:>9.3f} | {cpu_toep:>9.3f} | {'-':>9} | "
+                  f"{'-':>9} | {'-':>11} | {'-':>11} | {'-':>9}")
 
     if args.json:
         with open(args.json, "w") as fh:
             json.dump(rec, fh, indent=2)
             fh.write("\n")
         print(f"\nwrote {args.json}")
-    print("\nQuote speedup_vs_toeplitz. speedup_vs_naive is kept only for continuity "
-          "with the repo's earlier figures.")
+    print("\nQuote speedup_like_for_like: CPU Toeplitz against GPU Toeplitz, each "
+          "device\nrunning the algorithm it should run. speedup_vs_naive compares the "
+          "naive build\non both devices and is kept for continuity with this repo's "
+          "earlier figures;\nspeedup_vs_toeplitz mixes the two builds and flatters the "
+          "GPU, so it is not the\nheadline either.")
 
 
 if __name__ == "__main__":

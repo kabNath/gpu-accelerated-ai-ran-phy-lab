@@ -183,6 +183,33 @@ that direction — see [`ROADMAP.md`](ROADMAP.md).
 
 ---
 
+---
+
+## Interactive demonstration
+
+```bash
+pip install -r requirements.txt
+python app.py            # http://127.0.0.1:7860
+```
+
+Three tabs, each built so a claim can be falsified from the controls rather
+than taken on trust:
+
+| Tab | What it shows |
+|---|---|
+| **1. Estimator comparison** | LS with linear interpolation, DFT interpolation and MMSE interpolation against SNR, with perfect CSI as the floor, in channel MSE and uncoded BER. Reports the gain as the **range across the sweep**, not its maximum. |
+| **2. Exactness conditions** | DFT interpolation is exact under two conditions. Raise the channel's tap count past the pilot count, or drop the cyclic prefix below the delay spread, and watch the error stop falling with SNR. |
+| **3. The ground-truth bug** | Reproduces the `norm='ortho'` ground-truth error from the controls: the plain/ortho amplitude ratio against sqrt(N), and the resulting MSE inflation. Also why the end-to-end link kept working while every channel-MSE figure was wrong. |
+
+Tab 2 exists because of the +27.03 dB figure. That is the **maximum** of a curve,
+measured where both exactness conditions hold. Under delay-domain aliasing the
+same estimator's error rises by roughly three orders of magnitude, and the tab
+reproduces that from the sliders. A gain quoted without its conditions is not a
+measurement.
+
+CPU only. The CUDA path is compiled and timed in
+[`notebooks/colab_gpu_benchmark.ipynb`](notebooks/colab_gpu_benchmark.ipynb).
+
 ## Repository layout
 
 ```
