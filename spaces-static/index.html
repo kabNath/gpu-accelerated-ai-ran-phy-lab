@@ -38,6 +38,17 @@
   #status{font-family:var(--mono);font-size:13px;color:var(--dim);border:1px solid var(--line);
     border-radius:8px;padding:10px 12px;margin-bottom:20px;background:var(--panel)}
   #status.ok{border-color:var(--good)}
+
+  /* A wide table scrolls inside its own box; before this it pushed the whole
+     page sideways at 390px (results +243, verify +181). */
+  table { display:block; overflow-x:auto; white-space:nowrap; }
+  @media (min-width: 560px) { table { display:table; white-space:normal; } }
+  .toast{position:fixed;right:18px;bottom:18px;max-width:380px;padding:12px 16px;
+         border-radius:9px;background:#1b2430;border:1px solid var(--line);font-size:14px;
+         opacity:0;transform:translateY(10px);pointer-events:none;
+         transition:opacity .2s,transform .2s;z-index:50}
+  .toast.show{opacity:1;transform:translateY(0)}
+  .toast.ok{border-color:var(--good)} .toast.bad{border-color:var(--bad)}
   .three{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
   .evm{color:var(--accent);font-variant-numeric:tabular-nums}
   #prog{display:none;height:5px;background:#0b0e13;border-radius:3px;overflow:hidden;margin:10px 0 4px}
@@ -63,6 +74,7 @@
     replayed from a stored result.
   </p>
 
+  <div id="toast" class="toast"></div>
   <div id="status">loading…</div>
   <div id="prog"><div id="progFill"></div></div>
   <div id="progText"></div>
@@ -86,11 +98,18 @@
       <input type="range" id="seed" min="1" max="60" step="1" value="7">
 
       <div class="readout" id="readout" style="margin-top:14px"></div>
+      <button id="runNow">Run the chain now</button>
       <button id="sweep">Sweep SNR, −5 → 40 dB</button>
+      <button id="resetAll">Reset to defaults</button>
     </div>
 
     <div class="card">
-      <h2>Channel estimate across subcarriers</h2>
+      <div class="card" style="margin-bottom:14px">
+      <h3 style="margin:0 0 8px">What this run shows</h3>
+      <p id="interp" class="note" style="margin:0"></p>
+    </div>
+
+    <h2>Channel estimate across subcarriers</h2>
       <div class="key">
         <span><i style="background:var(--true)"></i>|H| true</span>
         <span><i style="background:var(--ls)"></i>LS</span>
@@ -307,6 +326,17 @@ function drawEstimate(r) {
   line(r.hTrue, "#e6e8ee", 3);
   line(r.hLs, "#e5a33c", 2);
   line(r.hMmse, "#4cc38a", 2);
+  // axis names and units, so the chart reads without its caption
+  ctx.fillStyle = "#9aa1b1"; ctx.font = "17px ui-sans-serif,system-ui";
+  ctx.textAlign = "center";
+  ctx.fillText("subcarrier index  (0 → 63)", (P + W - 12) / 2, H - 12);
+  ctx.textAlign = "left";
+  for (const k of [0, 16, 32, 48, 63]) {
+    const x = P + (k / 63) * (W - 12 - P);
+    ctx.textAlign = "center"; ctx.fillText(String(k), x, H - P + 22);
+  }
+  ctx.save(); ctx.translate(16, (12 + H - P) / 2); ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = "center"; ctx.fillText("|H|  (linear magnitude)", 0, 0); ctx.restore();
 }
 
 function drawConstellation(id, sym) {
@@ -348,6 +378,46 @@ function rawData(r, cfg) {
   return d;
 }
 
+function toast(m, k) {
+  const e = el("toast"); e.textContent = m; e.className = "toast show " + (k || "");
+  clearTimeout(e._t); e._t = setTimeout(() => { e.className = "toast"; }, 4200);
+}
+
+/** Say what the current numbers mean, so the reader is not left to infer it. */
+function interpret(r, cfg) {
+  const gain = 10 * Math.log10(r.mseLs / r.mseMmse);
+  const snr = +el("snr").value;
+  const trueTaps = +el("taps").value, assumed = +el("ntaps").value;
+  const bits = [];
+  if (gain > 0.5) {
+    bits.push(`MMSE is beating LS by <b>${gain.toFixed(2)} dB</b> of channel MSE here.`);
+  } else if (gain < -0.5) {
+    bits.push(`MMSE is <b>worse than LS</b> by ${(-gain).toFixed(2)} dB here — ` +
+              `the filter is being told the wrong thing about the channel.`);
+  } else {
+    bits.push(`MMSE and LS are within half a dB of each other at this setting.`);
+  }
+  if (assumed > trueTaps * 2) {
+    bits.push(`MMSE is assuming ${assumed} taps against a true ${trueTaps}: it is ` +
+              `smoothing over structure that is not there, which is what costs it.`);
+  } else if (assumed * 2 < trueTaps) {
+    bits.push(`MMSE is assuming only ${assumed} taps against a true ${trueTaps}, so it is ` +
+              `filtering away channel variation it should have kept.`);
+  }
+  if (snr >= 30) {
+    bits.push(`At ${snr} dB there is little noise left to filter, so the gain is small by ` +
+              `construction, not by failure.`);
+  } else if (snr <= 5) {
+    bits.push(`At ${snr} dB the pilots are noisy, which is the regime MMSE's variance ` +
+              `reduction is for.`);
+  }
+  if (r.berLs === 0 && r.berMmse === 0) {
+    bits.push(`No bit errors at this SNR, so BER cannot separate the two estimators — ` +
+              `read the MSE instead.`);
+  }
+  el("interp").innerHTML = bits.join(" ");
+}
+
 function setProg(f, m) {
   const b = el("prog");
   if (f === null) { b.style.display = "none"; el("progText").textContent = ""; return; }
@@ -370,6 +440,7 @@ function refresh() {
   el("evmLs").textContent = "EVM " + evmPercent(r.eqLs).toFixed(1) + "%";
   el("evmMm").textContent = "EVM " + evmPercent(r.eqMmse).toFixed(1) + "%";
   const gain = 10 * Math.log10(r.mseLs / r.mseMmse);
+  interpret(r, cfg);
   el("readout").innerHTML =
     `pilots <b>${cfg.pilotIndices.length}</b> · data <b>${cfg.dataIndices.length}</b><br>` +
     `noise variance <b>${r.noiseVar.toExponential(3)}</b><br>` +
@@ -396,6 +467,9 @@ async function sweep() {
   }
   setProg(null);
   CURVE = pts; drawSweep();
+  const gains = pts.map(q => 10 * Math.log10(q.mseLs / q.mseMmse));
+  toast(`Sweep complete: ${pts.length} runs, MMSE gain ` +
+        `${Math.min(...gains).toFixed(2)} to ${Math.max(...gains).toFixed(2)} dB`, "ok");
   const g = pts.map(p => 10 * Math.log10(p.mseLs / p.mseMmse));
   el("sweepNote").innerHTML =
     `${pts.length} full transmit → channel → receive runs computed here. ` +
@@ -425,6 +499,12 @@ function drawSweep() {
   }
   ctx.fillText("-5 dB", P - 8, H - P + 24);
   ctx.fillText("40 dB", W - 70, H - P + 24);
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.fillText("SNR  (dB)", (P + W - 12) / 2, H - 12);
+  ctx.translate(16, (12 + H - P) / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillText("channel MSE  (dimensionless, log scale)", 0, 0);
+  ctx.restore();
   const line = (key, color) => {
     ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.beginPath();
     CURVE.forEach((p, i) => {
@@ -489,6 +569,16 @@ async function boot() {
 for (const k of ["snr", "taps", "ntaps", "pilot", "seed"])
   el(k).addEventListener("input", refresh);
 el("sweep").addEventListener("click", sweep);
+el("runNow").addEventListener("click", () => {
+  refresh();
+  toast("Chain re-run: transmit → channel → receive, both estimators", "ok");
+});
+el("resetAll").addEventListener("click", () => {
+  const d = {snr: 20, taps: 4, ntaps: 8, pilot: 4, seed: 7};
+  for (const k in d) el(k).value = d[k];
+  refresh();
+  toast("Reset to defaults: 20 dB, 4 taps, MMSE assuming 8, pilots every 4, seed 7", "ok");
+});
 boot();
 </script>
 </body>
