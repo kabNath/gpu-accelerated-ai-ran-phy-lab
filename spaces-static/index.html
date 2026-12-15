@@ -6,7 +6,7 @@
 <title>OFDM channel estimation — computed in your browser</title>
 <style>
   :root{--bg:#0f1115;--panel:#171a21;--line:#272b35;--ink:#e6e8ee;--dim:#9aa1b1;
-        --accent:#6ea8fe;--ls:#e5a33c;--mmse:#4cc38a;--true:#e6e8ee;--bad:#e5736a;
+        --accent:#6ea8fe;--ls:#e5a33c;--mmse:#4cc38a;--true:#e6e8ee;--good:#3fb950; --bad:#e5736a;
         --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
   *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
     font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -37,6 +37,7 @@
   td.ok{color:var(--mmse)}td.bad{color:var(--bad)}
   #status{font-family:var(--mono);font-size:13px;color:var(--dim);border:1px solid var(--line);
     border-radius:8px;padding:10px 12px;margin-bottom:20px;background:var(--panel)}
+  #status.ok{border-color:var(--good)}
   #status.err{color:var(--bad);border-color:var(--bad)}
   .note{color:var(--dim);font-size:13px;margin-top:12px}
   .note strong{color:var(--ink)}
@@ -167,7 +168,7 @@
 <script src="ofdm.js"></script>
 <script>
 const el = (id) => document.getElementById(id);
-const setStatus = (m, e) => { el("status").textContent = m; el("status").className = e ? "err" : ""; };
+const setStatus = (m, e) => { el("status").textContent = m; el("status").className = e ? "err" : "ok"; };
 let REF = null, BITS = null, ready = false;
 
 function cfgFor(spacing) {
