@@ -6,8 +6,9 @@
 A compact, honest wireless-PHY research stack for AI-RAN / 6G work:
 
 - **GPU-accelerated MMSE channel estimation** with hand-written CUDA kernels +
-  cuSolver/cuBLAS — **up to 133× faster than NumPy** on an RTX 4090, verified
-  correct against a CPU reference (~1e-4 relative error).
+  cuSolver/cuBLAS, verified correct against a CPU reference (~1e-4 relative
+  error). The speedup figure is **being re-measured** — see
+  [`results/BENCHMARK_DISCREPANCY.md`](results/BENCHMARK_DISCREPANCY.md).
 - **A 5G link-level BLER simulator** (NVIDIA Sionna): OFDM + 5G LDPC over a
   3GPP TR38.901 TDL channel, swept over MCS × SNR.
 - **Link adaptation** on the measured BLER curves: OLLA baseline, a model-based
@@ -37,22 +38,41 @@ The pipeline never forms the Wiener matrix explicitly: it builds `R` with a
 a dense Cholesky by hand would be slower and less numerically robust than the
 vendor libraries — knowing *when not* to write a kernel is part of the point.
 
-### Measured on RTX 4090 (sm_89, CUDA 12.8, driver 596.36)
+### Speedup: withdrawn pending re-measurement
 
-| N (subcarriers) | CPU (NumPy) | GPU | **Speedup** | rel. error vs CPU |
-|---:|---:|---:|---:|---:|
-| 256  | 13.9 ms | 0.61 ms | **22.8×** | 1.6e-4 |
-| 512  | 88.9 ms | 1.40 ms | **63.4×** | 1.5e-4 |
-| 1024 | 313 ms  | 2.35 ms | **133.6×** | 3.4e-4 |
+This repo previously headlined "up to 133× faster than NumPy". That claim is
+withdrawn, for two reasons found on 2026-12-15:
 
-![MMSE CPU vs GPU speedup](results/figures/mmse_speedup_rtx4090.png)
+1. **Two committed files disagree.** `results/rtx4090_gpu_benchmark.md` (pasted
+   output of the benchmark script) reports 24.8× at N=1024; the hand-maintained
+   `results/cuda_benchmark.json` that fed the table above reports 133.6× for the
+   same size on the same machine. They agree at N=256 and N=512 and diverge by
+   5.3× only at N=1024 — the size the headline rested on.
+2. **The CPU baseline was unnecessarily slow.** It built the correlation matrix
+   with `n²` complex exponentials per tap. R is Hermitian Toeplitz, so only `n`
+   distinct entries exist; the structure-aware build is 15–18× cheaper and
+   numerically identical (rel. Frobenius 7e-8). That build alone was 57–86% of
+   total CPU runtime, so fixing it speeds the CPU reference by ~3×, and any
+   speedup quoted against the old baseline is inflated by about that factor.
+
+Full working: [`results/BENCHMARK_DISCREPANCY.md`](results/BENCHMARK_DISCREPANCY.md).
+
+What stands unchanged is **numerical correctness**: the GPU path matches the CPU
+reference to ~1e-4 relative error, enforced in `tests/test_cuda_mmse.py` (GPU vs
+CPU, and the compiled CUDA binary vs CPU).
+
+To regenerate the table honestly on a CUDA machine:
+
+```bash
+python benchmarks/benchmark_cpu_gpu.py --json results/cuda_benchmark.json
+```
+
+The script now writes that JSON itself — with device, driver, CuPy version and
+timestamp — and reports speedup against **both** the naive and the
+structure-aware CPU baseline. Quote `speedup_vs_toeplitz`. The JSON is no longer
+hand-maintained, which is how the two records drifted apart in the first place.
 
 ![GPU numerical accuracy vs CPU](results/figures/mmse_relative_error.png)
-
-The speedup grows with N because the O(N³) solve dominates — exactly where the
-GPU pays off. Numbers are reproduced by `benchmarks/benchmark_cpu_gpu.py`;
-correctness is enforced in `tests/test_cuda_mmse.py` (GPU vs CPU and the compiled
-binary vs CPU). Regenerate the figures with `python benchmarks/make_figures.py`.
 
 ```bash
 make -C csrc ARCH=sm_89                  # sm_80 A100, sm_75 T4
