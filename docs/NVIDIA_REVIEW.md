@@ -37,7 +37,8 @@ it is a demonstration of end-to-end engineering judgment.
 |---|---|
 | ~~133× CUDA speedup~~ **withdrawn** | Two committed records disagree (24.8× vs 133.6× at N=1024) and the CPU baseline was ~3× slower than necessary. See `results/BENCHMARK_DISCREPANCY.md`; re-measure with `benchmarks/benchmark_cpu_gpu.py --json results/cuda_benchmark.json` |
 | GPU == CPU math | `tests/test_cuda_mmse.py` (rel. err ~1e-4 vs CPU reference) — **holds** |
-| ~~MMSE ≈ 9 dB gain~~ **corrected** | `benchmarks/mse_vs_snr.py` (this script did not exist when the claim was made). Measured: **0.06–2.3 dB** in this link's configuration; `10·log₁₀(N/L)` = 9 dB applies only with one independent observation per subcarrier, where the measurement gives 8.9–11.2 dB |
+| ~~MMSE ≈ 9 dB gain~~ **corrected twice** | `benchmarks/mse_vs_snr.py` (did not exist when the claim was made). The first measurement, 0.06–2.3 dB, was itself invalid: the ground truth used an orthonormal FFT and was N=64 too small in power (`results/GROUND_TRUTH_FIX.md`). Corrected: frequency-domain MMSE on linearly interpolated pilots buys **+2.4 to +3.9 dB**, capped by interpolation bias. Band-limited **MMSE interpolation buys +3.4 to +27.0 dB** and is now the recommended estimator |
+| Channel MSE figures before 2026-12-15 | **all invalid** — scale mismatch in the reference. BER unaffected |
 | Sionna link is real | `benchmarks/run_sionna_bler.py` regenerates `results/sionna_bler_curves.json` |
 | CI builds the CUDA | `.github/workflows/tests.yml` compile-checks the `.cu` (no GPU) |
 

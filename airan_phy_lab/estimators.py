@@ -15,6 +15,64 @@ def frequency_correlation_matrix(n_subcarriers,n_taps,decay=0.5):
     for l,p in enumerate(pdp): R += p*np.exp(-1j*2*np.pi*np.subtract.outer(k,k)*l/n_subcarriers)
     return R.astype(np.complex64)
 
+def dft_interpolate_channel(y_grid,x_grid,cfg,n_taps=8):
+    """LS on the pilots, then DFT interpolation instead of linear.
+
+    Why this exists
+    ---------------
+    `ls_channel_estimate` interpolates between pilots linearly. Linear
+    interpolation is not the right reconstruction filter for a band-limited
+    channel: at high SNR the residual error is interpolation *bias*, not noise,
+    and MMSE denoising cannot remove a deterministic bias. That is why
+    benchmarks/mse_vs_snr.py measures an MMSE gain of 0.06-2.3 dB here against
+    the 9 dB the textbook formula predicts for this N and L.
+
+    With P uniformly spaced pilots, the pilot-domain LS estimate is the P-point
+    DFT of the channel's time-domain taps aliased with period P. For a channel
+    shorter than P taps there is no aliasing, so the taps can be recovered
+    exactly: inverse-DFT to P taps, keep the first `n_taps`, zero the rest
+    (that is the band-limiting step that removes the noise outside the channel's
+    support), and forward-DFT to all N subcarriers.
+
+    Requires uniformly spaced pilots and n_taps <= number of pilots.
+    """
+    pilots=np.asarray(cfg.pilot_indices)
+    spacing=np.diff(pilots)
+    if len(spacing) and not np.all(spacing==spacing[0]):
+        raise ValueError("DFT interpolation needs uniformly spaced pilots")
+    n=cfg.n_subcarriers; p=len(pilots)
+    if n_taps>p:
+        raise ValueError(f"n_taps={n_taps} exceeds the {p} pilots available")
+    h_p=(y_grid[pilots]/(x_grid[pilots]+1e-8)).astype(np.complex64)
+    taps=np.fft.ifft(h_p)                      # P aliased time-domain taps
+    g=np.zeros(n,dtype=complex); g[:n_taps]=taps[:n_taps]
+    return np.fft.fft(g).astype(np.complex64)
+
+def mmse_interpolate_channel(y_grid,x_grid,cfg,noise_variance,n_taps=8,decay=0.5):
+    """DFT interpolation with an MMSE denoise applied in the pilot domain.
+
+    Same band-limiting as `dft_interpolate_channel`, but the pilot-domain
+    estimate is first filtered by R_P (R_P + sigma^2 I)^-1 built on the P pilot
+    tones. Hard truncation already discards out-of-band noise; this additionally
+    weights the in-band components by their SNR.
+    """
+    pilots=np.asarray(cfg.pilot_indices)
+    spacing=np.diff(pilots)
+    if len(spacing) and not np.all(spacing==spacing[0]):
+        raise ValueError("MMSE interpolation needs uniformly spaced pilots")
+    n=cfg.n_subcarriers; p=len(pilots)
+    h_p=(y_grid[pilots]/(x_grid[pilots]+1e-8)).astype(np.complex64)
+    # correlation across the pilot tones: lag is measured in pilot spacing
+    pdp=np.exp(-decay*np.arange(n_taps)); pdp=pdp/pdp.sum()
+    d=np.subtract.outer(pilots,pilots)
+    r=np.zeros((p,p),dtype=complex)
+    for l,w in enumerate(pdp): r+=w*np.exp(-1j*2*np.pi*d*l/n)
+    a=r+noise_variance*np.eye(p)
+    h_den=(r@np.linalg.solve(a,h_p)).astype(np.complex64)
+    taps=np.fft.ifft(h_den)
+    g=np.zeros(n,dtype=complex); g[:min(n_taps,p)]=taps[:min(n_taps,p)]
+    return np.fft.fft(g).astype(np.complex64)
+
 def frequency_correlation_matrix_toeplitz(n_subcarriers,n_taps,decay=0.5):
     """Same R as `frequency_correlation_matrix`, built in O(n*n_taps) instead of O(n^2*n_taps).
 

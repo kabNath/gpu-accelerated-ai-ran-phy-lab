@@ -57,7 +57,38 @@ withdrawn, for two reasons found on 2026-12-15:
 
 Full working: [`results/BENCHMARK_DISCREPANCY.md`](results/BENCHMARK_DISCREPANCY.md).
 
-What stands unchanged is **numerical correctness**: the GPU path matches the CPU
+### A second, larger defect found on the way
+
+While testing an interpolation improvement, the repository's **ground truth**
+turned out to be wrong. `channel_frequency_response` used `norm='ortho'`, but
+`ofdm_ifft`/`ofdm_fft` are an orthonormal pair whose factors cancel across the
+link, so `Y[k]/X[k]` carries the plain DFT of the taps. The reference was
+`sqrt(N)` too small in amplitude — N = 64 in power — and **every channel-MSE
+number in this repo was measuring that scale mismatch**, including the
+`results/windows_cpu_run.md` figures. At 40 dB SNR the LS estimate read a 4901%
+relative error against it; after the fix, 7.6e-07.
+
+BER was never affected (`ofdm_receive` equalises by the estimate and never uses
+the reference), and neither are the CUDA kernels or the speedup question above.
+
+With a correct reference, the estimator comparison finally behaves as theory
+predicts, and the interpolation fix is worth a great deal:
+
+| estimator | gain over LS + linear | mean |
+|---|---|---|
+| MMSE on linear (what the repo ran) | +2.39 to +3.91 dB | +2.77 dB |
+| DFT interpolation | +1.62 to **+27.03 dB** | +9.37 dB |
+| **MMSE interpolation** | +3.36 to **+27.03 dB** | **+10.01 dB** |
+
+![Channel estimation MSE vs SNR](results/figures/mse_vs_snr.png)
+
+LS + linear floors at 2.4e-02 whatever the SNR — *that* is the interpolation
+bias, and frequency-domain MMSE cannot remove it. Band-limiting to the
+channel's L taps removes it outright, so the band-limited estimators keep
+improving with SNR. Full working, including how the bug was found and why no
+test caught it: [`results/GROUND_TRUTH_FIX.md`](results/GROUND_TRUTH_FIX.md).
+
+What stands unchanged is **numerical correctness** of the GPU path: the GPU path matches the CPU
 reference to ~1e-4 relative error, enforced in `tests/test_cuda_mmse.py` (GPU vs
 CPU, and the compiled CUDA binary vs CPU).
 
