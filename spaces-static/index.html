@@ -38,6 +38,11 @@
   #status{font-family:var(--mono);font-size:13px;color:var(--dim);border:1px solid var(--line);
     border-radius:8px;padding:10px 12px;margin-bottom:20px;background:var(--panel)}
   #status.ok{border-color:var(--good)}
+  .three{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+  .evm{color:var(--accent);font-variant-numeric:tabular-nums}
+  #prog{display:none;height:5px;background:#0b0e13;border-radius:3px;overflow:hidden;margin:10px 0 4px}
+  #progFill{height:100%;width:0;background:var(--accent);transition:width .12s}
+  #progText{font-size:12px;color:var(--dim,#9aa1b1);min-height:17px}
   #status.err{color:var(--bad);border-color:var(--bad)}
   .note{color:var(--dim);font-size:13px;margin-top:12px}
   .note strong{color:var(--ink)}
@@ -59,6 +64,8 @@
   </p>
 
   <div id="status">loading…</div>
+  <div id="prog"><div id="progFill"></div></div>
+  <div id="progText"></div>
 
   <div class="grid">
     <div class="card">
@@ -91,12 +98,15 @@
       </div>
       <canvas id="cEst" width="1000" height="300"></canvas>
       <div class="cap">magnitude, subcarrier 0 → 63</div>
-      <div class="two" style="margin-top:14px">
+      <div class="three" style="margin-top:14px">
+        <div><canvas id="cConRaw" width="420" height="420"></canvas>
+          <div class="cap">received, before equalisation<br><span id="evmRaw" class="evm"></span></div></div>
         <div><canvas id="cConLs" width="420" height="420"></canvas>
-          <div class="cap">equalised with LS</div></div>
+          <div class="cap">equalised with LS<br><span id="evmLs" class="evm"></span></div></div>
         <div><canvas id="cConMm" width="420" height="420"></canvas>
-          <div class="cap">equalised with MMSE</div></div>
+          <div class="cap">equalised with MMSE<br><span id="evmMm" class="evm"></span></div></div>
       </div>
+      <p class="cap" style="text-align:left;margin-top:10px">The left panel is what actually arrives: the channel has rotated and scaled every subcarrier differently, so the four QPSK points are smeared into rings. Equalisation divides each subcarrier by its channel estimate, which is why the right two panels collapse back towards the hollow reference markers. EVM is the RMS distance from each symbol to its nearest ideal point, as a percentage of the unit symbol energy.</p>
     </div>
   </div>
 
@@ -128,6 +138,58 @@
   </div>
 
   <div class="card">
+    <h2>How to read this</h2>
+    <div class="card">
+      <h3 style="margin-top:0">The problem</h3>
+      <p>An OFDM receiver never sees the transmitted symbols directly: the radio channel scales
+      and rotates every subcarrier by a different complex number, and noise is added on top. To
+      recover the data the receiver must first <em>estimate</em> that channel from a handful of
+      known pilot symbols, then divide it out. How well it estimates decides how well it decodes.</p>
+
+      <h3>The two estimators</h3>
+      <table>
+        <tr><th>Estimator</th><th>What it does</th><th>Cost</th></tr>
+        <tr><td>LS (least squares)</td><td>Divides each pilot subcarrier by its known symbol,
+          then interpolates linearly to the data subcarriers. It inherits the noise on the
+          pilots untouched.</td><td>trivial</td></tr>
+        <tr><td>MMSE</td><td>Takes that same LS estimate and filters it with the channel's
+          correlation across subcarriers and the known noise variance, trading a little bias for
+          a large variance reduction.</td><td>a 64×64 complex solve</td></tr>
+      </table>
+      <p class="cap" style="text-align:left">MMSE here is given exactly the interpolated pilot
+      estimate the LS path produces — not a privileged input — so the gain it shows is the gain
+      of the filtering step alone.</p>
+
+      <h3>What you can change</h3>
+      <table>
+        <tr><th>Control</th><th>Effect</th></tr>
+        <tr><td>SNR</td><td>Noise power relative to signal. Low SNR is where MMSE's variance
+          reduction earns its keep; at high SNR there is little noise left to filter.</td></tr>
+        <tr><td>Channel taps</td><td>Length of the multipath profile. More taps means the
+          channel varies faster across frequency, so interpolating between pilots gets
+          harder.</td></tr>
+        <tr><td>MMSE assumed taps</td><td>The delay spread MMSE <em>believes</em> it is
+          filtering. Set it away from the true tap count to see a model mismatch: this is the
+          one control that can make MMSE worse than LS.</td></tr>
+        <tr><td>Pilot spacing</td><td>Every nth subcarrier is a pilot. Wider spacing leaves more
+          subcarriers for data and less information to estimate from.</td></tr>
+        <tr><td>Seed</td><td>Which channel realisation and bit sequence you draw.</td></tr>
+      </table>
+
+      <h3>What happens when you move a control</h3>
+      <p>The page runs the whole chain again, immediately: QPSK modulation, the grid with pilots
+      inserted, an orthonormal IFFT, cyclic-prefix insertion, convolution with the multipath
+      channel, additive noise, CP removal, FFT, both channel estimates, both equalisations, and
+      a bit-error count against the transmitted bits. In JavaScript, in your browser, on your
+      CPU. The sweep repeats that 19 times, once per SNR point.</p>
+
+      <h3>What is supported</h3>
+      <p>Supported: in this configuration MMSE filtering of an LS pilot estimate reduces channel
+      MSE, by the margin the sweep reports, and the JavaScript chain reproduces the Python
+      library to the tolerance shown in the self-check below. Not supported: any claim about GPU
+      throughput, which the next section addresses directly.</p>
+    </div>
+
     <h2>What is measured here, and what is not</h2>
     <p class="note">
       <strong>Everything on this page is a live CPU measurement in your
@@ -267,14 +329,46 @@ function drawConstellation(id, sym) {
   }
 }
 
+/** RMS error vector magnitude against the nearest ideal QPSK point, in percent.
+    Unit symbol energy, so the denominator is 1. */
+function evmPercent(sym) {
+  const r = 1 / Math.SQRT2;
+  let acc = 0;
+  for (let i = 0; i < sym.re.length; i++) {
+    const a = sym.re[i] >= 0 ? r : -r, b = sym.im[i] >= 0 ? r : -r;
+    acc += (sym.re[i] - a) ** 2 + (sym.im[i] - b) ** 2;
+  }
+  return 100 * Math.sqrt(acc / sym.re.length);
+}
+
+/** The received symbols at the data subcarriers, before any equalisation. */
+function rawData(r, cfg) {
+  const d = OFDM.cx(cfg.dataIndices.length);
+  cfg.dataIndices.forEach((k, i) => { d.re[i] = r.yGrid.re[k]; d.im[i] = r.yGrid.im[k]; });
+  return d;
+}
+
+function setProg(f, m) {
+  const b = el("prog");
+  if (f === null) { b.style.display = "none"; el("progText").textContent = ""; return; }
+  b.style.display = "block";
+  el("progFill").style.width = Math.round(100 * f) + "%";
+  el("progText").textContent = m || "";
+}
+
 function refresh() {
   if (!ready) return;
   for (const k of ["snr", "taps", "ntaps", "pilot", "seed"]) el(k + "v").textContent = el(k).value;
   const snr = +el("snr").value;
   const {r, cfg} = run(snr);
   drawEstimate(r);
+  const raw = rawData(r, cfg);
+  drawConstellation("cConRaw", raw);
   drawConstellation("cConLs", r.eqLs);
   drawConstellation("cConMm", r.eqMmse);
+  el("evmRaw").textContent = "EVM " + evmPercent(raw).toFixed(1) + "%";
+  el("evmLs").textContent = "EVM " + evmPercent(r.eqLs).toFixed(1) + "%";
+  el("evmMm").textContent = "EVM " + evmPercent(r.eqMmse).toFixed(1) + "%";
   const gain = 10 * Math.log10(r.mseLs / r.mseMmse);
   el("readout").innerHTML =
     `pilots <b>${cfg.pilotIndices.length}</b> · data <b>${cfg.dataIndices.length}</b><br>` +
@@ -286,13 +380,21 @@ function refresh() {
 }
 
 let CURVE = null;
-function sweep() {
+async function sweep() {
   const btn = el("sweep"); btn.disabled = true;
   const pts = [];
-  for (let snr = -5; snr <= 40; snr += 2.5) {
-    const {r} = run(snr);
-    pts.push({snr, mseLs: r.mseLs, mseMmse: r.mseMmse, ber: r.berMmse});
+  // Yield between points so the progress bar actually paints; a synchronous
+  // loop here froze the page for the whole sweep and showed nothing.
+  const snrs = [];
+  for (let snr = -5; snr <= 40; snr += 2.5) snrs.push(snr);
+  for (let i = 0; i < snrs.length; i++) {
+    setProg(i / snrs.length, `transmit → channel → receive at ${snrs[i].toFixed(1)} dB `
+      + `(${i + 1}/${snrs.length})`);
+    await new Promise(res => setTimeout(res, 0));
+    const {r} = run(snrs[i]);
+    pts.push({snr: snrs[i], mseLs: r.mseLs, mseMmse: r.mseMmse, ber: r.berMmse});
   }
+  setProg(null);
   CURVE = pts; drawSweep();
   const g = pts.map(p => 10 * Math.log10(p.mseLs / p.mseMmse));
   el("sweepNote").innerHTML =
