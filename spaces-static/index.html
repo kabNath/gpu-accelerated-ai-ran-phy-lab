@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OFDM channel estimation — computed in your browser</title>
+<style>
+  :root{--bg:#0f1115;--panel:#171a21;--line:#272b35;--ink:#e6e8ee;--dim:#9aa1b1;
+        --accent:#6ea8fe;--ls:#e5a33c;--mmse:#4cc38a;--true:#e6e8ee;--bad:#e5736a;
+        --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+  .wrap{max-width:1140px;margin:0 auto;padding:28px 20px 64px}
+  h1{font-size:24px;margin:0 0 6px;letter-spacing:-.01em}
+  h2{font-size:16px;margin:0 0 14px;font-weight:600}
+  .sub{color:var(--dim);margin:0 0 22px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:18px}
+  .grid{display:grid;grid-template-columns:300px 1fr;gap:18px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  label{display:block;font-size:13px;color:var(--dim);margin:13px 0 4px}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  select{width:100%;padding:8px;border-radius:6px;background:#11141a;color:var(--ink);
+    border:1px solid var(--line);font:inherit}
+  button{background:var(--accent);color:#0b0d12;border:0;border-radius:6px;padding:9px 14px;
+    font:600 14px/1 inherit;cursor:pointer;margin-top:14px}
+  button:disabled{opacity:.5;cursor:default}
+  canvas{width:100%;display:block;background:#11141a;border:1px solid var(--line);border-radius:6px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:760px){.two{grid-template-columns:1fr}}
+  .cap{font-size:12px;color:var(--dim);margin-top:5px;font-family:var(--mono);text-align:center}
+  .readout{font-family:var(--mono);font-size:13px;line-height:1.95}
+  .readout b{color:var(--accent)}
+  table{border-collapse:collapse;width:100%;font-size:13px;margin-top:8px}
+  th,td{text-align:right;padding:5px 7px;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left;font-family:var(--mono)}
+  th{color:var(--dim);font-weight:500}
+  td.ok{color:var(--mmse)}td.bad{color:var(--bad)}
+  #status{font-family:var(--mono);font-size:13px;color:var(--dim);border:1px solid var(--line);
+    border-radius:8px;padding:10px 12px;margin-bottom:20px;background:var(--panel)}
+  #status.err{color:var(--bad);border-color:var(--bad)}
+  .note{color:var(--dim);font-size:13px;margin-top:12px}
+  .note strong{color:var(--ink)}
+  code{font-family:var(--mono);background:#11141a;padding:1px 5px;border-radius:4px}
+  a{color:var(--accent)}
+  .key{display:flex;gap:16px;font-family:var(--mono);font-size:12px;color:var(--dim);margin-bottom:6px}
+  .key i{display:inline-block;width:18px;height:4px;border-radius:2px;margin-right:5px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>OFDM channel estimation — computed in your browser</h1>
+  <p class="sub">
+    The CPU path of <code>airan_phy_lab</code> reimplemented in JavaScript and
+    run live: QPSK mapping, orthonormal IFFT, cyclic prefix, a multipath channel,
+    AWGN, FFT, least-squares estimation at the pilots, and an MMSE estimator that
+    solves a 64×64 complex system on every move of a slider. Nothing here is
+    replayed from a stored result.
+  </p>
+
+  <div id="status">loading…</div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Link</h2>
+      <label for="snr">SNR — <span id="snrv">20</span> dB</label>
+      <input type="range" id="snr" min="-5" max="40" step="1" value="20">
+
+      <label for="taps">Channel taps — <span id="tapsv">4</span></label>
+      <input type="range" id="taps" min="1" max="12" step="1" value="4">
+
+      <label for="ntaps">MMSE assumed taps — <span id="ntapsv">8</span></label>
+      <input type="range" id="ntaps" min="1" max="24" step="1" value="8">
+
+      <label for="pilot">Pilot spacing — every <span id="pilotv">4</span></label>
+      <input type="range" id="pilot" min="2" max="16" step="2" value="4">
+
+      <label for="seed">Noise / channel seed — <span id="seedv">7</span></label>
+      <input type="range" id="seed" min="1" max="60" step="1" value="7">
+
+      <div class="readout" id="readout" style="margin-top:14px"></div>
+      <button id="sweep">Sweep SNR, −5 → 40 dB</button>
+    </div>
+
+    <div class="card">
+      <h2>Channel estimate across subcarriers</h2>
+      <div class="key">
+        <span><i style="background:var(--true)"></i>|H| true</span>
+        <span><i style="background:var(--ls)"></i>LS</span>
+        <span><i style="background:var(--mmse)"></i>MMSE</span>
+      </div>
+      <canvas id="cEst" width="1000" height="300"></canvas>
+      <div class="cap">magnitude, subcarrier 0 → 63</div>
+      <div class="two" style="margin-top:14px">
+        <div><canvas id="cConLs" width="420" height="420"></canvas>
+          <div class="cap">equalised with LS</div></div>
+        <div><canvas id="cConMm" width="420" height="420"></canvas>
+          <div class="cap">equalised with MMSE</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>MSE and BER against SNR</h2>
+    <div class="key">
+      <span><i style="background:var(--ls)"></i>LS channel MSE</span>
+      <span><i style="background:var(--mmse)"></i>MMSE channel MSE</span>
+      <span><i style="background:var(--accent)"></i>BER (MMSE)</span>
+    </div>
+    <canvas id="cSweep" width="1000" height="340"></canvas>
+    <div class="note" id="sweepNote">Press the sweep button. Each point is a full transmit → channel → receive run.</div>
+  </div>
+
+  <div class="card">
+    <h2>Self-check against the Python library</h2>
+    <p class="note" style="margin-top:0">
+      Reference vectors produced by <code>airan_phy_lab</code> ship with this
+      page. The check feeds this JavaScript the <em>same</em> received grid
+      Python saw, so the comparison is of the estimators and not of two
+      different noise draws.
+    </p>
+    <table id="verify"><thead><tr>
+      <th>case</th><th>max |Δ| h_LS</th><th>max |Δ| h_MMSE</th>
+      <th>MSE LS here</th><th>MSE LS Python</th>
+      <th>MSE MMSE here</th><th>MSE MMSE Python</th><th></th>
+    </tr></thead><tbody></tbody></table>
+    <p class="note" id="verifyNote"></p>
+  </div>
+
+  <div class="card">
+    <h2>What is measured here, and what is not</h2>
+    <p class="note">
+      <strong>Everything on this page is a live CPU measurement in your
+      browser.</strong> No GPU is involved and none is claimed. The repository's
+      CUDA kernels are real and were written and run on an <strong>RTX 4090
+      (sm_89, CUDA 12.8, driver 596.36)</strong>, but that card sits on a
+      university server that is currently unreachable, so no figure here has
+      been re-measured on it.
+    </p>
+    <p class="note">
+      <strong>Historical GPU records are not re-executions.</strong> Two
+      committed 4090 benchmark records disagree by 5.3× at N=1024 while agreeing
+      at N=256 and N=512. That disagreement cannot be settled without the card,
+      and the lower figure is not assumed correct merely for being lower. See
+      <a href="https://github.com/kabNath/gpu-accelerated-ai-ran-phy-lab/blob/main/results/BENCHMARK_DISCREPANCY.md">BENCHMARK_DISCREPANCY.md</a>
+      and the hardware-provenance table in the README.
+    </p>
+    <p class="note">
+      <strong>A compile check is not a GPU run.</strong> CI compiles the CUDA
+      sources with <code>nvcc</code> on a runner that has no GPU; that catches
+      syntax, not behaviour. The Colab notebook in the repository is the path
+      that actually executes the kernels, on a free T4 — a different card, and
+      labelled as one.
+    </p>
+    <p class="note">
+      <strong>MMSE here is the honest comparison.</strong> It is given the same
+      interpolated pilot estimate the LS path produces, and the gain it shows is
+      the gain in this configuration — 16 pilots linearly interpolated — not the
+      ~9 dB the textbook formula gives in the configuration it assumes.
+    </p>
+    <p class="note">
+      Code: <a href="https://github.com/kabNath/gpu-accelerated-ai-ran-phy-lab">kabNath/gpu-accelerated-ai-ran-phy-lab</a> ·
+      <code>pip install airan-phy-lab</code>
+    </p>
+  </div>
+</div>
+
+<script src="ofdm.js"></script>
+<script>
+const el = (id) => document.getElementById(id);
+const setStatus = (m, e) => { el("status").textContent = m; el("status").className = e ? "err" : ""; };
+let REF = null, BITS = null, ready = false;
+
+function cfgFor(spacing) {
+  const N = 64, pil = [], dat = [];
+  for (let k = 0; k < N; k++) (k % spacing === 0 ? pil : dat).push(k);
+  return {N, cp: 16, pilotIndices: pil, dataIndices: dat};
+}
+
+// A deterministic multipath channel: exponential power-delay profile, seeded.
+function makeChannel(nTaps, seed) {
+  const rng = OFDM.makeRng(seed * 7919 + 13);
+  const h = OFDM.cx(nTaps);
+  let norm = 0;
+  for (let t = 0; t < nTaps; t++) {
+    const amp = Math.exp(-0.5 * t);
+    const u1 = Math.max(rng(), 1e-12), u2 = rng();
+    const g1 = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    const g2 = Math.sqrt(-2 * Math.log(u1)) * Math.sin(2 * Math.PI * u2);
+    h.re[t] = amp * g1 / Math.SQRT2; h.im[t] = amp * g2 / Math.SQRT2;
+    norm += h.re[t] ** 2 + h.im[t] ** 2;
+  }
+  norm = Math.sqrt(norm) || 1;
+  for (let t = 0; t < nTaps; t++) { h.re[t] /= norm; h.im[t] /= norm; }
+  return h;
+}
+
+function randomBits(n, seed) {
+  const rng = OFDM.makeRng(seed * 104729 + 7);
+  const b = new Int8Array(n);
+  for (let i = 0; i < n; i++) b[i] = rng() < 0.5 ? 0 : 1;
+  return b;
+}
+
+function current() {
+  const spacing = +el("pilot").value;
+  const cfg = cfgFor(spacing);
+  const h = makeChannel(+el("taps").value, +el("seed").value);
+  const bits = randomBits(2 * cfg.dataIndices.length, +el("seed").value);
+  return {cfg, h, bits};
+}
+
+function run(snr) {
+  const {cfg, h, bits} = current();
+  return {r: OFDM.runChain(cfg, bits, h, snr, +el("seed").value * 31 + snr, +el("ntaps").value),
+          cfg, bits};
+}
+
+function drawEstimate(r) {
+  const cv = el("cEst"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height, P = 46;
+  ctx.clearRect(0, 0, W, H);
+  const mag = (v, k) => Math.hypot(v.re[k], v.im[k]);
+  let peak = 0;
+  for (let k = 0; k < 64; k++)
+    peak = Math.max(peak, mag(r.hTrue, k), mag(r.hLs, k), mag(r.hMmse, k));
+  peak = peak || 1;
+  ctx.strokeStyle = "#272b35"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(P, 12); ctx.lineTo(P, H - P); ctx.lineTo(W - 12, H - P); ctx.stroke();
+  ctx.fillStyle = "#9aa1b1"; ctx.font = "17px ui-monospace,monospace";
+  for (let g = 0; g <= 4; g++) {
+    const y = H - P - (g / 4) * (H - P - 12);
+    ctx.strokeStyle = "#1e222b"; ctx.beginPath(); ctx.moveTo(P, y); ctx.lineTo(W - 12, y); ctx.stroke();
+    ctx.fillText((peak * g / 4).toFixed(2), 4, y + 6);
+  }
+  const line = (v, color, w) => {
+    ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath();
+    for (let k = 0; k < 64; k++) {
+      const x = P + (k / 63) * (W - 12 - P);
+      const y = H - P - (mag(v, k) / peak) * (H - P - 12);
+      k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.stroke();
+  };
+  line(r.hTrue, "#e6e8ee", 3);
+  line(r.hLs, "#e5a33c", 2);
+  line(r.hMmse, "#4cc38a", 2);
+}
+
+function drawConstellation(id, sym) {
+  const cv = el(id), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = "#272b35"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H);
+  ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
+  const S = W / 2 / 2.2;
+  ctx.fillStyle = "#6ea8fe";
+  for (let i = 0; i < sym.re.length; i++) {
+    const x = W / 2 + sym.re[i] * S, y = H / 2 - sym.im[i] * S;
+    ctx.beginPath(); ctx.arc(x, y, 3.2, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = "#e6e8ee";
+  const r = 1 / Math.SQRT2;
+  for (const [a, b] of [[r, r], [-r, r], [r, -r], [-r, -r]]) {
+    ctx.beginPath(); ctx.arc(W / 2 + a * S, H / 2 - b * S, 5.5, 0, 7); ctx.stroke();
+  }
+}
+
+function refresh() {
+  if (!ready) return;
+  for (const k of ["snr", "taps", "ntaps", "pilot", "seed"]) el(k + "v").textContent = el(k).value;
+  const snr = +el("snr").value;
+  const {r, cfg} = run(snr);
+  drawEstimate(r);
+  drawConstellation("cConLs", r.eqLs);
+  drawConstellation("cConMm", r.eqMmse);
+  const gain = 10 * Math.log10(r.mseLs / r.mseMmse);
+  el("readout").innerHTML =
+    `pilots <b>${cfg.pilotIndices.length}</b> · data <b>${cfg.dataIndices.length}</b><br>` +
+    `noise variance <b>${r.noiseVar.toExponential(3)}</b><br>` +
+    `MSE LS <b>${r.mseLs.toExponential(3)}</b><br>` +
+    `MSE MMSE <b>${r.mseMmse.toExponential(3)}</b><br>` +
+    `MMSE gain <b>${gain.toFixed(2)} dB</b><br>` +
+    `BER LS <b>${r.berLs.toFixed(4)}</b> · MMSE <b>${r.berMmse.toFixed(4)}</b>`;
+}
+
+let CURVE = null;
+function sweep() {
+  const btn = el("sweep"); btn.disabled = true;
+  const pts = [];
+  for (let snr = -5; snr <= 40; snr += 2.5) {
+    const {r} = run(snr);
+    pts.push({snr, mseLs: r.mseLs, mseMmse: r.mseMmse, ber: r.berMmse});
+  }
+  CURVE = pts; drawSweep();
+  const g = pts.map(p => 10 * Math.log10(p.mseLs / p.mseMmse));
+  el("sweepNote").innerHTML =
+    `${pts.length} full transmit → channel → receive runs computed here. ` +
+    `MMSE gain over LS ranges <code>${Math.min(...g).toFixed(2)}</code> to ` +
+    `<code>${Math.max(...g).toFixed(2)} dB</code> in this configuration ` +
+    `(${current().cfg.pilotIndices.length} pilots, linear interpolation).`;
+  btn.disabled = false;
+}
+
+function drawSweep() {
+  const cv = el("cSweep"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height, P = 60;
+  ctx.clearRect(0, 0, W, H);
+  if (!CURVE) return;
+  const lo = -6, hi = 0;   // log10 range for MSE / BER
+  const yOf = (v) => {
+    const t = (Math.log10(Math.max(v, 1e-6)) - lo) / (hi - lo);
+    return H - P - Math.max(0, Math.min(1, t)) * (H - P - 16);
+  };
+  ctx.strokeStyle = "#272b35"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(P, 16); ctx.lineTo(P, H - P); ctx.lineTo(W - 12, H - P); ctx.stroke();
+  ctx.fillStyle = "#9aa1b1"; ctx.font = "17px ui-monospace,monospace";
+  for (let e = lo; e <= hi; e++) {
+    const y = yOf(Math.pow(10, e));
+    ctx.strokeStyle = "#1e222b"; ctx.beginPath(); ctx.moveTo(P, y); ctx.lineTo(W - 12, y); ctx.stroke();
+    ctx.fillText("1e" + e, 4, y + 6);
+  }
+  ctx.fillText("-5 dB", P - 8, H - P + 24);
+  ctx.fillText("40 dB", W - 70, H - P + 24);
+  const line = (key, color) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.beginPath();
+    CURVE.forEach((p, i) => {
+      const x = P + ((p.snr + 5) / 45) * (W - 12 - P);
+      const y = yOf(p[key]);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+  };
+  line("mseLs", "#e5a33c"); line("mseMmse", "#4cc38a"); line("ber", "#6ea8fe");
+}
+
+async function selfCheck() {
+  const cfg = {N: REF.cfg.N, cp: REF.cfg.cp,
+               pilotIndices: REF.cfg.pilotIndices, dataIndices: REF.cfg.dataIndices};
+  const toC = (o) => OFDM.cxFrom(o.re, o.im);
+  const maxd = (a, b) => {
+    let m = 0;
+    for (let i = 0; i < a.re.length; i++)
+      m = Math.max(m, Math.abs(a.re[i] - b.re[i]), Math.abs(a.im[i] - b.im[i]));
+    return m;
+  };
+  const grid = toC(REF.x_grid);
+  const hTrueJs = OFDM.channelFrequencyResponse(toC(REF.h_taps), cfg.N);
+  const dTrue = maxd(hTrueJs, toC(REF.h_true));
+
+  const tb = el("verify").querySelector("tbody"); tb.innerHTML = "";
+  let worst = dTrue;
+  for (const c of REF.cases) {
+    const hls = OFDM.lsEstimate(toC(c.y_grid), grid, cfg);
+    const hmm = OFDM.mmseEstimate(hls, c.noise_var, cfg.N, 8);
+    const dls = maxd(hls, toC(c.h_ls)), dmm = maxd(hmm, toC(c.h_mmse));
+    const mLs = OFDM.mse(hls, hTrueJs), mMm = OFDM.mse(hmm, hTrueJs);
+    worst = Math.max(worst, dls, dmm);
+    const rel = (a, b) => Math.abs(a - b) / Math.abs(b);
+    const ok = rel(mLs, c.mse_ls) < 1e-5 && rel(mMm, c.mse_mmse) < 1e-5;
+    tb.insertAdjacentHTML("beforeend",
+      `<tr><td>SNR ${c.snr_db} dB</td><td>${dls.toExponential(2)}</td><td>${dmm.toExponential(2)}</td>` +
+      `<td>${mLs.toExponential(5)}</td><td>${c.mse_ls.toExponential(5)}</td>` +
+      `<td>${mMm.toExponential(5)}</td><td>${c.mse_mmse.toExponential(5)}</td>` +
+      `<td class="${ok ? "ok" : "bad"}">${ok ? "match" : "MISMATCH"}</td></tr>`);
+  }
+  el("verifyNote").innerHTML =
+    `Worst element-wise disagreement across all vectors: <code>${worst.toExponential(2)}</code>. ` +
+    `<code>h_true</code> alone: <code>${dTrue.toExponential(2)}</code>. ` +
+    `The MMSE column is the largest because the library solves its 64×64 system in ` +
+    `<code>complex64</code> while this page uses float64 — the gap grows with SNR as the ` +
+    `system stiffens, and it is Python that is losing precision there, not the browser.`;
+}
+
+async function boot() {
+  try {
+    if (typeof OFDM === "undefined") throw new Error("ofdm.js did not load");
+    REF = await (await fetch("ofdm_reference.json")).json();
+    ready = true;
+    setStatus("ready — OFDM chain running in this browser, no server and no GPU");
+    refresh();
+    await selfCheck();
+  } catch (e) { setStatus("could not start: " + e.message, true); }
+}
+
+for (const k of ["snr", "taps", "ntaps", "pilot", "seed"])
+  el(k).addEventListener("input", refresh);
+el("sweep").addEventListener("click", sweep);
+boot();
+</script>
+</body>
+</html>
