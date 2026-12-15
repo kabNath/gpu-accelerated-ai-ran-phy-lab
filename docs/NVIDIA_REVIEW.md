@@ -14,8 +14,10 @@ it is a demonstration of end-to-end engineering judgment.
 
 - **CuPy *and* CUDA C++.** CuPy gives a fast, readable reference and easy
   batched experimentation; the hand-written `.cu` (cuSolver Cholesky + cuBLAS
-  GEMM) is where the real GPU work and the 133× live. Keeping both makes the
-  speedup attributable rather than magic.
+  GEMM) is where the real GPU work lives. Keeping both makes the speedup
+  attributable rather than magic — though in practice the two paths were timed
+  under different conditions and the published figure drifted; see
+  `results/BENCHMARK_DISCREPANCY.md`.
 - **cuSolver/cuBLAS instead of a hand-rolled Cholesky.** A dense Hermitian solve
   by hand would be slower and less numerically robust than the vendor library.
   Knowing *when not* to write a kernel is part of the point — the deeper kernel
@@ -33,9 +35,10 @@ it is a demonstration of end-to-end engineering judgment.
 
 | Claim | How to check it |
 |---|---|
-| 133× CUDA speedup | `benchmarks/benchmark_cpu_gpu.py` + table in README; figure in `results/figures/` |
-| GPU == CPU math | `tests/test_cuda_mmse.py` (rel. err ~1e-4 vs CPU reference) |
-| MMSE ≈ 9 dB gain | `benchmarks/mse_vs_snr.py` matches `10·log₁₀(N/L)` |
+| ~~133× CUDA speedup~~ **withdrawn** | Two committed records disagree (24.8× vs 133.6× at N=1024) and the CPU baseline was ~3× slower than necessary. See `results/BENCHMARK_DISCREPANCY.md`; re-measure with `benchmarks/benchmark_cpu_gpu.py --json results/cuda_benchmark.json` |
+| GPU == CPU math | `tests/test_cuda_mmse.py` (rel. err ~1e-4 vs CPU reference) — **holds** |
+| ~~MMSE ≈ 9 dB gain~~ **corrected twice** | `benchmarks/mse_vs_snr.py` (did not exist when the claim was made). The first measurement, 0.06–2.3 dB, was itself invalid: the ground truth used an orthonormal FFT and was N=64 too small in power (`results/GROUND_TRUTH_FIX.md`). Corrected: frequency-domain MMSE on linearly interpolated pilots buys **+2.4 to +3.9 dB**, capped by interpolation bias. Band-limited **MMSE interpolation buys +3.4 to +27.0 dB** and is now the recommended estimator |
+| Channel MSE figures before 2026-12-15 | **all invalid** — scale mismatch in the reference. BER unaffected |
 | Sionna link is real | `benchmarks/run_sionna_bler.py` regenerates `results/sionna_bler_curves.json` |
 | CI builds the CUDA | `.github/workflows/tests.yml` compile-checks the `.cu` (no GPU) |
 

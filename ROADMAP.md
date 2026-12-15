@@ -6,7 +6,9 @@ moves to "done" only when there is a command, an output, and a check for it.
 ## Done
 
 - Real CUDA C++ MMSE channel estimation (custom kernel + cuSolver/cuBLAS),
-  **133× vs NumPy** on an RTX 4090, validated against a CPU reference (~1e-4).
+  validated against a CPU reference (~1e-4 rel. error). The **speedup figure is
+  withdrawn** pending re-measurement — see `results/BENCHMARK_DISCREPANCY.md`.
+  Correctness stands; the ratio does not.
 - Sionna 5G link (OFDM + 5G LDPC + TR38.901 TDL), BLER swept over MCS × SNR,
   curves committed to `results/sionna_bler_curves.json`.
 - Link-adaptation **comparison** on the measured curves — random / greedy /

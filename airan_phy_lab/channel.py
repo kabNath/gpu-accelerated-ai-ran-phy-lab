@@ -17,5 +17,24 @@ def awgn(x,snr_db,rng=None):
     return (x+noise).astype(np.complex64), float(nv)
 
 def channel_frequency_response(h,n_subcarriers):
+    """Frequency response as the OFDM receiver actually sees it.
+
+    NOTE (fixed 2026-12-15): this used norm='ortho', which was wrong and made
+    every channel-MSE number in this repository meaningless.
+
+    ofdm_ifft and ofdm_fft are an orthonormal pair, so their 1/sqrt(N) factors
+    cancel across the link. What remains in Y[k]/X[k] is therefore the PLAIN
+    DFT of the tap vector, not the orthonormal one. Returning the orthonormal
+    version made the ground truth sqrt(N) too small in amplitude -- a factor of
+    N = 64 in power at the default size -- so mse(h_true, h_est) was dominated
+    by a constant scale mismatch rather than by estimation error. Measured
+    before the fix at 40 dB SNR: mean |H|^2 = 0.0151 against an LS estimate
+    whose relative error read 4901%.
+
+    Nothing that only uses the estimate is affected: ofdm_receive equalises by
+    h_est and is self-consistent, so BER was always correct. What was wrong is
+    every number of the form "channel MSE", including the ones committed in
+    results/windows_cpu_run.md.
+    """
     hpad=np.zeros(n_subcarriers,dtype=np.complex64); hpad[:len(h)]=h
-    return np.fft.fft(hpad,norm='ortho').astype(np.complex64)
+    return np.fft.fft(hpad).astype(np.complex64)

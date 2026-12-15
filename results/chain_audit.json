@@ -1,0 +1,154 @@
+{
+  "generated_by": "benchmarks/verify_chain.py",
+  "generated_at": "2026-12-15T05:46:40+00:00",
+  "numpy": "2.5.3",
+  "python": "3.13.18",
+  "config": {
+    "n_subcarriers": 64,
+    "cp_len": 16,
+    "pilot_spacing": 4,
+    "n_pilots": 16,
+    "n_taps": 8
+  },
+  "n_realisations": 200,
+  "snr_and_noise": [
+    {
+      "snr_db": 0.0,
+      "realised_time_snr_db": 0.0,
+      "noise_var_time": 0.9485016511380673,
+      "noise_var_subcarrier": 0.9302002191543579
+    },
+    {
+      "snr_db": 20.0,
+      "realised_time_snr_db": 20.000001907348633,
+      "noise_var_time": 0.009485016509424895,
+      "noise_var_subcarrier": 0.00930200144648552
+    }
+  ],
+  "analytic_references": [
+    {
+      "snr_db": 20.0,
+      "noise_var": 0.009485016509424895,
+      "ls_at_pilot_mse": 0.009334209375083447,
+      "ls_analytic": 0.009485016509424895,
+      "dft_mse": 0.004732904655102174,
+      "dft_analytic": 0.004742508254712448
+    },
+    {
+      "snr_db": 30.0,
+      "noise_var": 0.0009485016497637844,
+      "ls_at_pilot_mse": 0.0009334206697531044,
+      "ls_analytic": 0.0009485016497637844,
+      "dft_mse": 0.0004732904024058371,
+      "dft_analytic": 0.0004742508248818922
+    },
+    {
+      "snr_db": 40.0,
+      "noise_var": 9.485016517828627e-05,
+      "ls_at_pilot_mse": 9.334206697531044e-05,
+      "ls_analytic": 9.485016517828627e-05,
+      "dft_mse": 4.7329015014838663e-05,
+      "dft_analytic": 4.742508258914313e-05
+    }
+  ],
+  "dft_conditions": {
+    "exact_relative": 1.3599658610352876e-14,
+    "aliasing_relative": 0.0006965274224057794,
+    "short_cp_relative": 0.009254327043890953
+  },
+  "diagnostic_figures": {
+    "relative_error_at_40dB": 9.666661935625598e-05,
+    "relative_error_at_60dB": 9.666656524132122e-07,
+    "definition": "mean_k |h_hat - h_true|^2 over pilot subcarriers, divided by mean_k |h_true|^2 over all subcarriers, averaged over realisations, LS at pilots before interpolation"
+  },
+  "ber_bler": {
+    "snr_db": [
+      0,
+      5,
+      10,
+      15,
+      20
+    ],
+    "ls_linear": {
+      "ber": [
+        0.2808333333333333,
+        0.1478125,
+        0.0640625,
+        0.02765625,
+        0.016614583333333335
+      ],
+      "bler": [
+        1.0,
+        1.0,
+        0.985,
+        0.81,
+        0.65
+      ]
+    },
+    "mmse_on_linear": {
+      "ber": [
+        0.24973958333333332,
+        0.1301041666666667,
+        0.05036458333333333,
+        0.019791666666666666,
+        0.0084375
+      ],
+      "bler": [
+        1.0,
+        1.0,
+        0.975,
+        0.71,
+        0.465
+      ]
+    },
+    "dft": {
+      "ber": [
+        0.26052083333333337,
+        0.13265625,
+        0.05015625,
+        0.015104166666666665,
+        0.004218749999999999
+      ],
+      "bler": [
+        1.0,
+        1.0,
+        0.96,
+        0.67,
+        0.29
+      ]
+    },
+    "mmse_interp": {
+      "ber": [
+        0.24682291666666664,
+        0.12671875,
+        0.04833333333333333,
+        0.015572916666666665,
+        0.0043749999999999995
+      ],
+      "bler": [
+        1.0,
+        1.0,
+        0.96,
+        0.685,
+        0.3
+      ]
+    },
+    "perfect_csi": {
+      "ber": [
+        0.19958333333333336,
+        0.09390625,
+        0.03453125,
+        0.010260416666666668,
+        0.0025
+      ],
+      "bler": [
+        1.0,
+        1.0,
+        0.915,
+        0.575,
+        0.19
+      ]
+    }
+  },
+  "failures": []
+}
