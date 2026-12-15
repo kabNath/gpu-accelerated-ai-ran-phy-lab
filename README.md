@@ -2,6 +2,8 @@
 
 [![tests](https://github.com/kabNath/gpu-accelerated-ai-ran-phy-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/kabNath/gpu-accelerated-ai-ran-phy-lab/actions/workflows/tests.yml)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+[![PyPI](https://img.shields.io/pypi/v/airan-phy-lab.svg)](https://pypi.org/project/airan-phy-lab/)
+[![Release](https://img.shields.io/github/v/release/kabNath/gpu-accelerated-ai-ran-phy-lab)](https://github.com/kabNath/gpu-accelerated-ai-ran-phy-lab/releases/latest)
 
 A compact, honest wireless-PHY research stack for AI-RAN / 6G work:
 
@@ -27,6 +29,36 @@ claim-by-claim verification guide are in
 > [cuda-phy-channel-estimation](https://github.com/kabNath/cuda-phy-channel-estimation).
 
 ---
+
+## Install
+
+```bash
+pip install airan-phy-lab          # CPU path: OFDM, LS/MMSE, link adaptation
+pip install "airan-phy-lab[gpu]"   # adds cupy-cuda12x for the CUDA kernels
+```
+
+Published on PyPI as
+[`airan-phy-lab`](https://pypi.org/project/airan-phy-lab/); distributions are
+also attached to the
+[v0.1.0 release](https://github.com/kabNath/gpu-accelerated-ai-ran-phy-lab/releases/tag/v0.1.0).
+The core install pulls only numpy, scipy and matplotlib — no GPU runtime and no
+test runner.
+
+Verified from the published wheel, over 200 Rayleigh draws per SNR point at 64
+subcarriers, 8 taps and 16 interpolated pilots:
+
+| SNR dB | LS MSE | MMSE MSE | MMSE gain | BER |
+|---:|---:|---:|---:|---:|
+| 0 | 8.118e-01 | 3.122e-01 | 4.15 dB | 0.2604 |
+| 10 | 1.023e-01 | 5.432e-02 | 2.75 dB | 0.0563 |
+| 20 | 3.133e-02 | 1.787e-02 | 2.44 dB | 0.0113 |
+| 30 | 2.421e-02 | 1.392e-02 | 2.40 dB | 0.0058 |
+
+That independently reproduces the `MMSE on linear` row of the estimator table
+below (+2.39 to +3.91 dB, mean +2.77), from the package as published rather
+than from this tree. The CUDA path is **not** exercised by it: no runner here
+has a GPU, which is what the hardware-provenance section immediately below is
+about.
 
 ## Hardware provenance
 
