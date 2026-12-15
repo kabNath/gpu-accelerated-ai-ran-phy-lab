@@ -1,4 +1,4 @@
-# OFDM PHY + AI-RAN Lab
+# GPU-Accelerated AI-RAN PHY Lab
 
 [![tests](https://github.com/kabNath/gpu-accelerated-ai-ran-phy-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/kabNath/gpu-accelerated-ai-ran-phy-lab/actions/workflows/tests.yml)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
@@ -25,6 +25,59 @@ claim-by-claim verification guide are in
 > **Companion repo:** the GPU-kernel deep-dive (naive → shared-memory tiled →
 > cuBLAS, profiled with Nsight Compute) lives in
 > [cuda-phy-channel-estimation](https://github.com/kabNath/cuda-phy-channel-estimation).
+
+---
+
+## Hardware provenance
+
+Every committed result and the hardware it was measured on. A number without
+its machine is not a measurement, and the two GPU records below disagree
+precisely because that mapping was never written down.
+
+| Result file | Hardware | Toolchain | Date | Status |
+|---|---|---|---|---|
+| [`results/rtx4090_gpu_benchmark.md`](results/rtx4090_gpu_benchmark.md) | **RTX 4090 (sm_89)** | CUDA 12.8, driver 596.36 | not recorded | historical; 24.81× at N=1024 |
+| [`results/cuda_benchmark.json`](results/cuda_benchmark.json) | **RTX 4090 (sm_89)** | CUDA 12.8 | not recorded | historical; 133.6× at N=1024 — **contradicts the row above** |
+| [`results/end_to_end_run.md`](results/end_to_end_run.md) | CPU only | numpy 2.5.3, Python 3.13.18 | 2026-12-15 | current |
+| [`results/mse_vs_snr.json`](results/mse_vs_snr.json) | CPU only | numpy 2.5.3, Python 3.13.18 | 2026-12-15 | current |
+| [`results/chain_audit.json`](results/chain_audit.json) | CPU only | `benchmarks/verify_chain.py` | 2026-12-15 | current |
+| [`results/windows_cpu_run.md`](results/windows_cpu_run.md) | CPU only (Windows) | not recorded | — | **superseded**, see [`GROUND_TRUTH_FIX.md`](results/GROUND_TRUTH_FIX.md) |
+| [`results/sionna_bler_curves.json`](results/sionna_bler_curves.json) | **not recorded** | not recorded | not recorded | simulation parameters only |
+| [`results/la_results.json`](results/la_results.json) | **not recorded** | not recorded | not recorded | simulation parameters only |
+
+### The RTX 4090 contribution is real, and it is not currently reproducible here
+
+The CUDA kernels in [`csrc/`](csrc/) and
+[`airan_phy_lab/cuda/`](airan_phy_lab/cuda/) were written and run on an
+**RTX 4090 (sm_89)** under CUDA 12.8 with driver 596.36. That work is part of
+this project's history and the files above are its record, kept as measured.
+
+That card sits on a **university server to which access is currently
+unavailable**, and it is not in any machine this repository can reach. So:
+
+- no figure in this README is being re-measured on a 4090;
+- the two 4090 records disagree by 5.3× at N=1024 while agreeing at N=256 and
+  N=512, and **that cannot be settled without the card** — see
+  [`results/BENCHMARK_DISCREPANCY.md`](results/BENCHMARK_DISCREPANCY.md). The
+  lower figure is not assumed correct merely for being lower;
+- [`notebooks/colab_gpu_benchmark.ipynb`](notebooks/colab_gpu_benchmark.ipynb)
+  runs the whole chain on a **free Colab GPU, usually a T4 (sm_75)**. A T4 is
+  not a 4090: it validates *correctness* and the *procedure*, and it can show
+  which scaling profile the chain actually has, but its timings are its own and
+  are labelled with the GPU name the script reads from `nvidia-smi`.
+
+Any new GPU result must carry its device, driver and toolchain, which is why
+`benchmark_cpu_gpu.py` now writes a `gpu_environment` block and the notebook
+names its output file after the card it ran on.
+
+### Two files record no hardware at all
+
+`sionna_bler_curves.json` and `la_results.json` carry their simulation
+parameters but no device, no library versions and no timestamp. They are
+listed above as *not recorded* rather than quietly attributed to a machine.
+Regenerating them with provenance is open work, tracked in
+[`ROADMAP.md`](ROADMAP.md); until then their numbers should be read as
+simulation outputs whose environment is unverified.
 
 ---
 

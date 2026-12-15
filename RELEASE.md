@@ -1,14 +1,14 @@
-    # Release dossier — OFDM PHY + AI-RAN Lab v0.2.0
+    # Release dossier — GPU-Accelerated AI-RAN PHY Lab v0.1.0
 
     **Status: ready to tag for the CPU half; the CUDA half is measured but unvalidated on hardware.**
 
     | | |
     |---|---|
-    | Version | v0.2.0 |
-    | Branch | `fix/honest-cpu-baseline` |
-    | Commit | `6a9896c` |
+    | Version | v0.1.0 |
+    | Branch | `main` |
+    | Commit | tagged from `main` at release time |
     | License | MIT (`LICENSE`) |
-    | Tests | **42 passed / 4 skipped (GPU and Sionna self-skip without hardware)** |
+    | Tests | **70 passed / 11 skipped (GPU, CUDA and Sionna self-skip without hardware)** |
 
     ## 1. What is being released
 
@@ -75,10 +75,10 @@ python benchmarks/benchmark_cpu_gpu.py --json results/cuda_benchmark.json   # ne
     ## 9. Publication procedure
 
     ```bash
-    git checkout fix/honest-cpu-baseline && pytest -q
-    git tag -a v0.2.0 -m "OFDM PHY + AI-RAN Lab v0.2.0"
-    git push origin fix/honest-cpu-baseline --tags
-    gh release create v0.2.0 --title "OFDM PHY + AI-RAN Lab v0.2.0" --notes-file RELEASE.md
+    git checkout main && pytest -q
+    git tag -a v0.1.0 -m "GPU-Accelerated AI-RAN PHY Lab v0.1.0"
+    git push origin main --tags
+    gh release create v0.1.0 --title "GPU-Accelerated AI-RAN PHY Lab v0.1.0" --notes-file RELEASE.md
     ```
 
     **Requires explicit authorisation:** PyPI, public Hugging Face assets,

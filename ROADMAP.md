@@ -28,6 +28,15 @@ moves to "done" only when there is a command, an output, and a check for it.
   PPO agent exploiting temporal structure (HARQ value, fading prediction) is the
   next extension — that is where a learner can move *past* matching the baselines.
 - More detailed GPU correctness tests (edge SNRs, larger N).
+- **Regenerate the two results that record no provenance.**
+  `results/sionna_bler_curves.json` and `results/la_results.json` carry their
+  simulation parameters but no device, no library versions and no timestamp, so
+  the environment behind their numbers is unverified. The hardware-provenance
+  table in the README lists them as *not recorded* rather than attributing them
+  to a machine. Both are CPU-side simulations, so this needs no GPU: rerun each
+  with the provenance block `benchmarks/benchmark_cpu_gpu.py` already writes,
+  then fill in their rows. Until then their figures should be read as
+  simulation outputs of an unverified environment.
 - Nsight Compute reports for the channel-estimation kernels (counters must be
   enabled; see the companion repo's `profiling/`).
 
